@@ -1,0 +1,143 @@
+name: xrpl-daily-check
+
+# Compares the pinned xrpld version and the open [rpc_startup] votes with the
+# GitHub release and with xrp.vet. A finding opens one issue labeled xrpl-daily.
+# The job then goes red so the Actions list shows it.
+#
+# This workflow does not dispatch apply.yml, does not merge, and does not reset
+# the VM. A comment of exactly "approved" from pete-csyn is recorded by
+# xrpl-daily-approve.yml. That comment is consent. It is not a deploy.
+#
+# Schedule is 15:15 UTC, which is 07:15 Pacific while the US is on standard time.
+# The cron runs only after this file is on the default branch.
+
+on:
+  schedule:
+    - cron: '15 15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: xrpl-daily-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Run the source check
+        id: check
+        run: |
+          set +e
+          python3 tools/xrpl_daily_check.py \
+            --variables ledger-workloads/validator-prod/variables.tf \
+            --cfg ledger-workloads/validator-prod/config/rippled.cfg.tftpl \
+            --out "${RUNNER_TEMP}/xrpl-daily"
+          code=$?
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: File or close the daily issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT_DIR: ${{ runner.temp }}/xrpl-daily
+          CHECK_CODE: ${{ steps.check.outputs.code }}
+        run: |
+          set -euo pipefail
+          case "${CHECK_CODE}" in
+            0|1|2) ;;
+            *) echo "::error::daily check did not finish"; exit 1 ;;
+          esac
+          if [ ! -f "${OUT_DIR}/report.json" ] || [ ! -f "${OUT_DIR}/note.md" ]; then
+            echo "::error::daily check wrote no report"
+            exit 1
+          fi
+          gh label create xrpl-daily --force --color B60205 >/dev/null
+          gh issue list --label xrpl-daily --state open --limit 20 \
+            --json number,body,labels > "${OUT_DIR}/open_issues.json"
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "tools")
+          from xrpl_daily_check import plan_issue_ops
+
+          out = Path(os.environ["OUT_DIR"])
+          report = json.loads((out / "report.json").read_text())
+          issues = json.loads((out / "open_issues.json").read_text())
+          ops = plan_issue_ops(report, issues)
+          title = " ".join(str(report.get("title") or "").split())
+          if not title or len(title) > 240:
+              raise SystemExit("refusing a title that is empty or too long")
+          (out / "title.txt").write_text(title + "\n")
+          for index, op in enumerate(ops):
+              comment = op.pop("comment", None)
+              if comment is not None:
+                  path = out / ("comment-%d.md" % index)
+                  path.write_text(comment + "\n")
+                  op["comment_file"] = str(path)
+              number = op.get("number")
+              if number is not None and (not isinstance(number, int) or number < 1):
+                  raise SystemExit("bad issue number")
+          (out / "ops.json").write_text(json.dumps(ops))
+          PY
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+
+          out = Path(os.environ["OUT_DIR"])
+          ops = json.loads((out / "ops.json").read_text())
+          title = (out / "title.txt").read_text().strip()
+          note = str(out / "note.md")
+          for op in ops:
+              kind = op.get("op")
+              number = op.get("number")
+              if kind == "create":
+                  subprocess.run(
+                      [
+                          "gh", "issue", "create",
+                          "--title", title,
+                          "--body-file", note,
+                          "--label", "xrpl-daily",
+                      ],
+                      check=True,
+                  )
+              elif kind == "edit":
+                  cmd = ["gh", "issue", "edit", str(number), "--title", title, "--body-file", note]
+                  if op.get("drop_approval"):
+                      cmd.extend(["--remove-label", "pete-approved"])
+                  subprocess.run(cmd, check=True)
+              elif kind == "comment":
+                  subprocess.run(
+                      [
+                          "gh", "issue", "comment", str(number),
+                          "--body-file", op["comment_file"],
+                      ],
+                      check=True,
+                  )
+              elif kind == "close":
+                  subprocess.run(["gh", "issue", "close", str(number)], check=True)
+              else:
+                  raise SystemExit("unknown op")
+          PY
+
+      - name: Red when the check needs attention
+        if: always() && steps.check.outputs.code != '0'
+        env:
+          CHECK_CODE: ${{ steps.check.outputs.code }}
+        run: |
+          set -euo pipefail
+          case "${CHECK_CODE}" in
+            1|2) ;;
+            *) echo "::error::unexpected check exit"; exit 1 ;;
+          esac
+          echo "::error::xrpl daily check exit ${CHECK_CODE}"
+          exit 1
