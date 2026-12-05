@@ -47,6 +47,7 @@ jobs:
       - name: File or close the daily issue
         if: always()
         env:
+          GH_TOKEN: ${{ github.token }}
           OUT_DIR: ${{ runner.temp }}/xrpl-daily
           CHECK_CODE: ${{ steps.check.outputs.code }}
         run: |
@@ -110,7 +111,7 @@ jobs:
                       check=True,
                   )
               elif kind == "edit":
-                  cmd = ["gh", "issue", "edit", str(number), "--body-file", note]
+                  cmd = ["gh", "issue", "edit", str(number), "--title", title, "--body-file", note]
                   if op.get("drop_approval"):
                       cmd.extend(["--remove-label", "pete-approved"])
                   subprocess.run(cmd, check=True)

@@ -272,6 +272,19 @@ class TestHold(unittest.TestCase):
         self.assertEqual(report["gate"], "HOLD")
         self.assertIn("vet", report["missing_references"])
 
+    def test_null_vet_votes_do_not_propose_turning_ours_off(self):
+        report = run_eval(
+            {"DynamicMPT": False},
+            [
+                validator("xrpscan", [DYNAMIC]),
+                validator("vet", [], votes=None),
+            ],
+        )
+        self.assertEqual(report["gate"], "HOLD")
+        self.assertEqual(report["drift"], [])
+        self.assertIn("bad_vote_shape", report["hold_reasons"])
+        self.assertIn("No cfg edit is proposed", report["note"])
+
     def test_votes_none_on_another_validator_does_not_crash(self):
         stranger = {
             "domain": "example.com",
@@ -397,6 +410,7 @@ class TestApprovalAndIssues(unittest.TestCase):
         self.assertFalse(comment_is_exact_approval("approved\nplease"))
         self.assertFalse(comment_is_exact_approval("approved!"))
         self.assertFalse(comment_is_exact_approval("approved.."))
+        self.assertFalse(comment_is_exact_approval("approved ."))
         self.assertFalse(comment_is_exact_approval(""))
 
     def test_issue_plan_creates_updates_or_closes(self):

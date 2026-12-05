@@ -1,7 +1,9 @@
 name: xrpl-daily-approve
 
 # Records consent on the daily XRPL issue.
-# The new comment must be exactly "approved". One trailing period is ignored.
+# The comment is trimmed and lowercased, then one trailing period is removed.
+# What remains must be the single word approved.
+# "Approved." matches. "approved, apply" and "approved ." do not.
 # The author must be the GitHub user pete-csyn, on an open issue labeled xrpl-daily.
 #
 # The job adds the pete-approved label and replies with a fixed note.
@@ -31,6 +33,7 @@ jobs:
 
       - name: Record consent when the comment is exactly approved
         env:
+          GH_TOKEN: ${{ github.token }}
           COMMENT_BODY: ${{ github.event.comment.body }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |

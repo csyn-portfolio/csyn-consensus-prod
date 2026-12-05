@@ -75,12 +75,15 @@ class SourceError(Exception):
 
 
 def comment_is_exact_approval(body: str) -> bool:
-    """True only for the single word approved, with an optional final period."""
+    """True when trim, lowercase, and one trailing period leave the word approved.
+
+    "Approved." matches. "approved, apply" and "approved ." do not.
+    """
     if not isinstance(body, str):
         return False
     text = body.strip().lower()
     if text.endswith("."):
-        text = text[:-1].rstrip()
+        text = text[:-1]
     return text == "approved"
 
 
@@ -166,16 +169,13 @@ def _server_version(row: dict) -> str:
 def _hashes(row: dict):
     """Return a list of uppercase hashes, or None when the shape is unusable.
 
-    votes: null and a missing amendments list are an empty yes-list.
+    An amendments list, including an empty one, is the published yes-list.
+    votes null, or a missing amendments list, is not a published no.
     """
     votes = row.get("votes")
-    if votes is None:
-        return []
-    if not isinstance(votes, dict):
+    if not isinstance(votes, dict) or "amendments" not in votes:
         return None
     amendments = votes.get("amendments")
-    if amendments is None:
-        return []
     if not isinstance(amendments, list):
         return None
     out = []
@@ -351,9 +351,16 @@ def _note(report: dict) -> str:
         lines.append(
             "Deleting a yes line does not clear a stored yes. Turning a stored yes off takes vetoed true."
         )
-    if report["unknown_hashes"] or report["unknown_cfg_names"] or report["missing_references"]:
+    incomplete = (
+        report["unknown_hashes"]
+        or report["unknown_cfg_names"]
+        or report["missing_references"]
+        or "bad_vote_shape" in report["hold_reasons"]
+    )
+    if incomplete:
         lines.append(
-            "No cfg edit is proposed until the hash is named and both reference validators are present."
+            "No cfg edit is proposed until the hash is named, the vote list is present, "
+            "and both reference validators are present."
         )
     if report.get("error"):
         lines.append(report["error"])
