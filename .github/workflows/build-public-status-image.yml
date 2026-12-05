@@ -47,7 +47,7 @@ jobs:
         run: |
           docker run --rm --entrypoint python3 \
             ${AR_REPO}/validator1-status-publisher:${{ github.event.inputs.image_tag }} \
-            -c "import publish_public_status; print(publish_public_status.HISTORY_DAYS)"
+            -c "import publish_public_status; print('HISTORY_DAYS', publish_public_status.HISTORY_DAYS); print('DEPLOY_PIN_VERSION', publish_public_status.DEPLOY_PIN_VERSION)"
 
       - name: Push
         id: push
