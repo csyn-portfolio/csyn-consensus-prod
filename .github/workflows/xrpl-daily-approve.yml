@@ -1,0 +1,64 @@
+name: xrpl-daily-approve
+
+# Records consent on the daily XRPL issue.
+# The new comment must be exactly "approved". One trailing period is ignored.
+# The author must be the GitHub user pete-csyn, on an open issue labeled xrpl-daily.
+#
+# The job adds the pete-approved label and replies with a fixed note.
+# It does not dispatch apply.yml, does not merge, and does not reset the VM.
+# "approved, apply" does not match.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  record:
+    if: >
+      github.event.issue.pull_request == null &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.login == 'pete-csyn' &&
+      github.event.comment.user.type == 'User' &&
+      contains(github.event.issue.labels.*.name, 'xrpl-daily')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Record consent when the comment is exactly approved
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          case "$ISSUE_NUMBER" in
+            ''|*[!0-9]*) echo "::error::bad issue number"; exit 1 ;;
+          esac
+          set +e
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "tools")
+          from xrpl_daily_check import comment_is_exact_approval
+          body = os.environ.get("COMMENT_BODY", "")
+          sys.exit(0 if comment_is_exact_approval(body) else 10)
+          PY
+          matched=$?
+          set -e
+          if [ "$matched" -eq 10 ]; then
+            echo "comment is not an approval"
+            exit 0
+          fi
+          if [ "$matched" -ne 0 ]; then
+            exit "$matched"
+          fi
+          cat > "${RUNNER_TEMP}/approval-note.md" <<'EOF'
+          This records consent from pete-csyn.
+          It does not dispatch apply.yml. It does not merge a pull request. It does not reset the VM. A vote or pin change still needs a pull request, a plan, a human review, a merge, an apply.yml dispatch, a data-disk snapshot, and a VM reset.
+          EOF
+          gh label create pete-approved --force --color 0E8A16 >/dev/null
+          gh issue edit "$ISSUE_NUMBER" --add-label pete-approved
+          gh issue comment "$ISSUE_NUMBER" --body-file "${RUNNER_TEMP}/approval-note.md"
