@@ -8,9 +8,9 @@
 #
 # Gated on var.public_status_image_digest (empty = no job/cron; CI plan green).
 #
-# PRIMARY publisher today: GHA .github/workflows/publish-validator1-status.yml
-# (*/5 on main). Do NOT set public_status_image_digest while that workflow is
-# enabled — two writers race on history.json (I2). Cutover: disable GHA, pin digest, apply.
+# Writer: Cloud Run job validator1-public-status, every 5 minutes.
+# publish-validator1-status.yml is dispatch-only. Do not put its schedule
+# back while this job is on. Two writers race on history.json.
 #
 # SAs v1-public-status / v1-public-status-inv already exist (bootstrap). Use data
 # sources so apply does not 409 alreadyExists (C2 gate finding).

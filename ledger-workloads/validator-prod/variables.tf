@@ -51,9 +51,9 @@ variable "slack_channel_name" {
 
 variable "public_status_image_digest" {
   type        = string
-  default     = "sha256:584394c311b2651ba6f6721004d6c2c1c03a6589498f63a491ed079e75c351ca"
+  default     = "sha256:f959e2467b57cf33d0759c513d05c8425664159014094470d954158d388b0fa9"
   description = "Immutable digest of validator1-status-publisher image in csyn-ldg-images. Empty disables Cloud Run Job + 5m Scheduler (CI plan stays green). Set after: gcloud builds submit --config=tools/cloudbuild.public-status.yaml tools/"
-  # 1.0.4 — withhold an agreement window that is not a measurement. Rollback: sha256:09b8b7be29372ec68675385d68c4c9331227dedd2a482a8f59ef81e1e317c7ab (1.0.3).
+  # 1.0.5 — card version pin 3.5.0. Rollback: sha256:584394c311b2651ba6f6721004d6c2c1c03a6589498f63a491ed079e75c351ca (1.0.4).
 }
 
 # Purchase gate for the 3-year N2D commitment (commitment.tf). THIS VALUE IS THE ANSWER —
