@@ -19,7 +19,7 @@ variable "image_digest" {
   #     --project=csyn-ldg-validator-prod --limit=1 --freshness=30d \
   #     --format="value(timestamp,jsonPayload.message)"
   # Continuous: gcloud storage cat gs://csyn-www-validator1-toml/status.json
-  default = "sha256:186327716a59653fe1f21ca2605aed644630a7ae0c911fb09e5b25e0c508e5"
+  default = "sha256:186327716a59653fe1f21ca2605aed644630a7ae0c911fb09e5b25e0c0c508e5"
 }
 
 variable "sidecar_image_digest" {
