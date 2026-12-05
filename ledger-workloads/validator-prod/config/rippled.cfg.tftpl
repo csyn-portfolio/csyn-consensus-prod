@@ -117,7 +117,9 @@ advisory_delete=0
 #     - [peers_max], if set, takes precedence and these two are ignored entirely.
 #   src/xrpld/peerfinder/detail/PeerfinderConfig.cpp
 #     - setting both takes the explicit branch: outPeers/inPeers come straight
-#       from these values and maxPeers is no longer derived.
+#       from these values.
+#   src/libxrpl/peerfinder/Config.cpp on tag 3.5.0 (XRPLF/rippled#8220)
+#     - maxPeers = inPeers + outPeers. On 3.2.1 this branch left maxPeers at 0.
 #
 # 20 outbound gives discovery room to actually find peers beyond the [ips_fixed]
 # floor — that discovery is the whole reason for peer_private=0. 10 inbound caps
@@ -128,12 +130,10 @@ advisory_delete=0
 # change, and the [ips_fixed] peers stack ON TOP because they bypass slot
 # accounting. Budget file descriptors, CPU and egress for that, not for 21.
 #
-# SURPRISE — in the explicit branch PeerfinderConfig.cpp sets maxPeers = 0 (it is
-# only derived in the auto branch). OverlayImpl::limit() returns
-# peerFinder_->config().maxPeers, so `max_peers` in the overlay property stream and
-# anything reading limit() will report 0. That is an artefact of configuring the
-# two sections explicitly — it does NOT mean no peers are allowed. Do not wire an
-# alert to that field.
+# max_peers in the overlay property stream is OverlayImpl::limit(), which returns
+# maxPeers. On tag 3.5.0 that value is 20 + 10 = 30. A reported 0 means the two
+# sections did not load. Do not alert on the old 3.2.1 artefact of "explicit
+# sections report 0".
 #
 # CONSEQUENCE, do not "optimise" this to 0: inbound slots are also what arms the
 # hops=0 self-advertisement (Logic.h requires counts_.inMax() > 0). Setting
@@ -271,29 +271,33 @@ ED42AEC58B701EEBB77356FFFEC26F83C1F0407263530F068C7C73D392C7E06FD1
 # node used `warning` which hid the consensus narrative (dev readiness gap #11).
 # A validator needs `info` to surface proposal/validation events in Cloud Logging.
 #
-# Amendment votes: DefaultNo amendments (BatchV1_1 and the rest of the 3.3.0
-# institutional set) stay vetoed until we say otherwise. The durable IaC vote
-# is an rpc_startup `feature` command — NOT `[features]` (that force-enables
-# locally and can diverge on mainnet). A one-shot admin RPC persists in
-# wallet.db on the data disk and survives a container recreate; rpc_startup
-# re-asserts the vote on every boot so a fresh disk / new VM still matches
-# this file. xrpl.org: docs/infrastructure/configuration/configure-amendment-voting
+# Amendment votes. The durable IaC vote is an rpc_startup feature command.
+# NOT [features]: that force-enables locally and can diverge on mainnet.
+# A feature command persists in wallet.db on the data disk and survives a
+# container recreate. Deleting a line does not clear a stored yes. Every boot,
+# vetoed false calls unVeto and vetoed true calls veto.
+# xrpl.org: docs/infrastructure/configuration/configure-amendment-voting
 # This is OUR published vote. Non-UNL validators do not count toward the
-# 80% UNL tally. tofu apply only stages metadata — recreate per
-# docs/runbooks/validator-recreate.md, then confirm with `feature` (vetoed
-# must be false) for each name below.
-# Yes: BatchV1_1 (XLS-56), fixBatchV1_2 (3.4.1 batch-wrapper fix),
-# PermissionDelegationV1_1 (XLS-75), ConfidentialTransfer (XLS-96),
-# LendingProtocol and LendingProtocolV1_1 (XLS-66).
-# Not the deprecated Batch or PermissionDelegation predecessors.
+# 80% UNL tally. tofu apply only stages metadata. Recreate per
+# docs/runbooks/validator-recreate.md, then confirm with feature.
+# Open yes follows the live votes of xrpscan.com and xrp.vet. When they
+# differ, follow xrp.vet. Re-fetch the validator registry before editing.
+# Yes: BatchV1_1 (XLS-56), fixBatchV1_2, PermissionDelegationV1_1 (XLS-75),
+# DynamicMPT.
+# No, explicit, because wallet.db already holds yes for these:
+# ConfidentialTransfer (XLS-96), LendingProtocol, LendingProtocolV1_1 (XLS-66).
+# Not voted: fixCleanup3_5_0 and the other open DefaultNo amendments neither
+# reference validator is voting yes. Not the deprecated Batch or
+# PermissionDelegation predecessors.
 [rpc_startup]
 ${"{"}  "command": "log_level", "severity": "info" ${"}"}
 ${"{"}  "command": "feature", "feature": "BatchV1_1", "vetoed": false ${"}"}
 ${"{"}  "command": "feature", "feature": "fixBatchV1_2", "vetoed": false ${"}"}
 ${"{"}  "command": "feature", "feature": "PermissionDelegationV1_1", "vetoed": false ${"}"}
-${"{"}  "command": "feature", "feature": "ConfidentialTransfer", "vetoed": false ${"}"}
-${"{"}  "command": "feature", "feature": "LendingProtocol", "vetoed": false ${"}"}
-${"{"}  "command": "feature", "feature": "LendingProtocolV1_1", "vetoed": false ${"}"}
+${"{"}  "command": "feature", "feature": "DynamicMPT", "vetoed": false ${"}"}
+${"{"}  "command": "feature", "feature": "ConfidentialTransfer", "vetoed": true ${"}"}
+${"{"}  "command": "feature", "feature": "LendingProtocol", "vetoed": true ${"}"}
+${"{"}  "command": "feature", "feature": "LendingProtocolV1_1", "vetoed": true ${"}"}
 
 [ssl_verify]
 1
