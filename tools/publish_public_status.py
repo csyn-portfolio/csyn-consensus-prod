@@ -65,7 +65,7 @@ XRPL_ORG_REPORTS_SUFFIX = "/reports"
 FRESH_SECONDS = 120
 # Publisher version string. Matches the xrpld image pin. Verify the running
 # binary from the boot log, not from this constant.
-DEPLOY_PIN_VERSION = "3.4.1"
+DEPLOY_PIN_VERSION = "3.5.0"
 # How far back to look for the latest raw gauge (sidecar cadence ~30s).
 LATEST_LOOKBACK = timedelta(minutes=10)
 HISTORY_DAYS = 30

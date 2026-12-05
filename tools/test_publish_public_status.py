@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from publish_public_status import (
     AGREE_SNAP_MAX,
+    DEPLOY_PIN_VERSION,
     HISTORY_DAYS,
     HOUR_LEDGER_CEILING,
     PUBLIC_VALIDATOR_MASTER_KEY,
@@ -22,6 +23,9 @@ from publish_public_status import (
 class TestHistoryWindow(unittest.TestCase):
     def test_history_days_is_thirty(self):
         self.assertEqual(HISTORY_DAYS, 30)
+
+    def test_deploy_pin_is_running_xrpld(self):
+        self.assertEqual(DEPLOY_PIN_VERSION, "3.5.0")
 
     def test_snap_cap_covers_thirty_days_at_five_min(self):
         # 30d * 24h * 12 publishes/hour = 8640
