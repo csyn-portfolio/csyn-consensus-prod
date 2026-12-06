@@ -19,6 +19,10 @@ from xrpl_daily_check import (  # noqa: E402
     evaluate,
     parse_pin,
     parse_votes,
+    PAGE_LABEL,
+    issue_url_for,
+    page_log_payload,
+    page_plan,
     plan_issue_ops,
 )
 
@@ -440,6 +444,80 @@ class TestApprovalAndIssues(unittest.TestCase):
         ops = plan_issue_ops(clear, open_issue)
         self.assertEqual(ops[0]["comment"], CLOSE_COMMENT)
         self.assertEqual(ops[1], {"op": "close", "number": 4})
+
+    def test_page_only_on_a_new_or_changed_finding(self):
+        attention = {"needs_attention": True, "fingerprint": "a" * 64}
+        clear = {"needs_attention": False, "fingerprint": "b" * 64}
+        same = [{"number": 7, "body": "<!-- fingerprint: %s -->\n" % ("a" * 64), "labels": []}]
+        pending = [{
+            "number": 7,
+            "body": "<!-- fingerprint: %s -->\n" % ("a" * 64),
+            "labels": [{"name": PAGE_LABEL}],
+        }]
+        changed = [{
+            "number": 7,
+            "body": "<!-- fingerprint: %s -->\n" % ("c" * 64),
+            "labels": [{"name": "pete-approved"}],
+        }]
+        self.assertEqual(page_plan(plan_issue_ops(attention, []), []), {"page": True, "number": None})
+        self.assertEqual(
+            page_plan(plan_issue_ops(attention, same), same),
+            {"page": False, "number": None},
+        )
+        self.assertEqual(
+            page_plan(plan_issue_ops(attention, pending), pending),
+            {"page": True, "number": 7},
+        )
+        self.assertEqual(
+            page_plan(plan_issue_ops(attention, changed), changed),
+            {"page": True, "number": 7},
+        )
+        open_issue = [{"number": 4, "body": "x", "labels": [{"name": PAGE_LABEL}]}]
+        self.assertEqual(
+            page_plan(plan_issue_ops(clear, open_issue), open_issue),
+            {"page": False, "number": None},
+        )
+        duplicate = [
+            {"number": 7, "body": "<!-- fingerprint: %s -->\n" % ("a" * 64), "labels": []},
+            {"number": 8, "body": "dup", "labels": [{"name": PAGE_LABEL}]},
+        ]
+        self.assertEqual(
+            page_plan(plan_issue_ops(attention, duplicate), duplicate),
+            {"page": False, "number": None},
+        )
+
+    def test_page_log_is_one_fixed_event(self):
+        url = issue_url_for(12)
+        fingerprint = "ab" * 32
+        self.assertEqual(url, "https://github.com/csyn-portfolio/csyn-consensus-prod/issues/12")
+        body = page_log_payload(
+            "csyn-ldg-validator-prod",
+            "XRPL daily: hold, source check incomplete",
+            url,
+            fingerprint,
+        )
+        entry = body["entries"][0]
+        self.assertEqual(entry["logName"], "projects/csyn-ldg-validator-prod/logs/xrpl-daily-check")
+        self.assertEqual(entry["jsonPayload"]["event"], "needs_attention")
+        self.assertEqual(entry["jsonPayload"]["issue_url"], url)
+        self.assertEqual(entry["jsonPayload"]["fingerprint"], fingerprint)
+        self.assertIn("Nothing in this check deploys.", entry["jsonPayload"]["message"])
+        self.assertNotIn("apply.yml", json.dumps(body))
+        weird = page_log_payload(
+            "csyn-ldg-validator-prod",
+            "XRPL daily: xrpld 3.6.0 <script> published, pin is 3.5.0",
+            url,
+            fingerprint,
+        )
+        self.assertNotIn("<", weird["entries"][0]["jsonPayload"]["title"])
+        with self.assertRaises(ValueError):
+            page_log_payload("other-project", "XRPL daily: hold, source check incomplete", url, fingerprint)
+        with self.assertRaises(ValueError):
+            page_log_payload("csyn-ldg-validator-prod", "not a daily title", url, fingerprint)
+        with self.assertRaises(ValueError):
+            page_log_payload("csyn-ldg-validator-prod", "XRPL daily: hold, source check incomplete", url, "abc")
+        with self.assertRaises(ValueError):
+            issue_url_for(0)
 
     def test_cli_exit_codes(self):
         variables = 'variable "image_digest" {\n  # PIN: xrpld 3.5.0\n  default = "sha256:%s"\n}\n' % ("ab" * 32)

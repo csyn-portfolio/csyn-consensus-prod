@@ -12,3 +12,6 @@ gates/
 # Python
 __pycache__/
 *.py[cod]
+
+# Local worktrees. Not source.
+.worktrees/

@@ -4,8 +4,15 @@ name: xrpl-daily-check
 # GitHub release and with xrp.vet. A finding opens one issue labeled xrpl-daily.
 # The job then goes red so the Actions list shows it.
 #
+# A new finding, or a finding whose fingerprint changed, also writes one log
+# entry. The alert in ledger-workloads/validator-prod/xrpl-daily-page.tf emails
+# pete@cloudsyn.net from that entry. A clear day writes no log. The same
+# finding on a later day writes no log. The label page-pending stays on the
+# issue until that write is accepted, so a failed write is retried next run.
+#
 # This workflow does not dispatch apply.yml, does not merge, and does not reset
-# the VM. A comment of exactly "approved" from pete-csyn is recorded by
+# the VM. It impersonates v1-xrpl-daily, which can write logs and nothing else.
+# A comment of exactly "approved" from pete-csyn is recorded by
 # xrpl-daily-approve.yml. That comment is consent. It is not a deploy.
 #
 # Schedule is 15:15 UTC, which is 07:15 Pacific while the US is on standard time.
@@ -19,6 +26,7 @@ on:
 permissions:
   contents: read
   issues: write
+  id-token: write   # mint a token for v1-xrpl-daily; the page step is the only user
 
 concurrency:
   group: xrpl-daily-check
@@ -45,6 +53,7 @@ jobs:
           exit 0
 
       - name: File or close the daily issue
+        id: issue
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,6 +70,7 @@ jobs:
             exit 1
           fi
           gh label create xrpl-daily --force --color B60205 >/dev/null
+          gh label create page-pending --force --color FBCA04 >/dev/null
           gh issue list --label xrpl-daily --state open --limit 20 \
             --json number,body,labels > "${OUT_DIR}/open_issues.json"
           python3 - <<'PY'
@@ -68,7 +78,7 @@ jobs:
           from pathlib import Path
 
           sys.path.insert(0, "tools")
-          from xrpl_daily_check import plan_issue_ops
+          from xrpl_daily_check import page_plan, plan_issue_ops
 
           out = Path(os.environ["OUT_DIR"])
           report = json.loads((out / "report.json").read_text())
@@ -87,31 +97,61 @@ jobs:
               number = op.get("number")
               if number is not None and (not isinstance(number, int) or number < 1):
                   raise SystemExit("bad issue number")
+          plan = page_plan(ops, issues)
+          fingerprint = report.get("fingerprint")
+          if not isinstance(fingerprint, str) or len(fingerprint) != 64:
+              raise SystemExit("bad fingerprint")
+          (out / "page.json").write_text(json.dumps({
+              "page": bool(plan["page"]),
+              "number": plan["number"],
+              "title": title,
+              "issue_url": None,
+              "fingerprint": fingerprint,
+          }))
           (out / "ops.json").write_text(json.dumps(ops))
           PY
           python3 - <<'PY'
-          import json, os, subprocess
+          import json, os, re, subprocess, sys
           from pathlib import Path
+
+          sys.path.insert(0, "tools")
+          from xrpl_daily_check import issue_url_for
 
           out = Path(os.environ["OUT_DIR"])
           ops = json.loads((out / "ops.json").read_text())
           title = (out / "title.txt").read_text().strip()
           note = str(out / "note.md")
+          created_url = None
+          url_re = re.compile(
+              r"https://github.com/csyn-portfolio/csyn-consensus-prod/issues/[1-9][0-9]*"
+          )
           for op in ops:
               kind = op.get("op")
               number = op.get("number")
               if kind == "create":
-                  subprocess.run(
+                  proc = subprocess.run(
                       [
                           "gh", "issue", "create",
                           "--title", title,
                           "--body-file", note,
                           "--label", "xrpl-daily",
+                          "--label", "page-pending",
                       ],
                       check=True,
+                      capture_output=True,
+                      text=True,
                   )
+                  found = url_re.findall(proc.stdout)
+                  if len(found) != 1:
+                      raise SystemExit("issue create did not print one url")
+                  created_url = found[0]
               elif kind == "edit":
-                  cmd = ["gh", "issue", "edit", str(number), "--title", title, "--body-file", note]
+                  cmd = [
+                      "gh", "issue", "edit", str(number),
+                      "--title", title,
+                      "--body-file", note,
+                      "--add-label", "page-pending",
+                  ]
                   if op.get("drop_approval"):
                       cmd.extend(["--remove-label", "pete-approved"])
                   subprocess.run(cmd, check=True)
@@ -127,6 +167,77 @@ jobs:
                   subprocess.run(["gh", "issue", "close", str(number)], check=True)
               else:
                   raise SystemExit("unknown op")
+          page = json.loads((out / "page.json").read_text())
+          if created_url is not None:
+              page["number"] = int(created_url.rsplit("/", 1)[1])
+              page["issue_url"] = issue_url_for(page["number"])
+          elif page.get("page") and isinstance(page.get("number"), int) and not isinstance(page.get("number"), bool):
+              page["issue_url"] = issue_url_for(page["number"])
+          (out / "page.json").write_text(json.dumps(page))
+          if page.get("page") and not page.get("issue_url"):
+              raise SystemExit("page has no issue url")
+          PY
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          page = json.loads(Path(os.environ["OUT_DIR"], "page.json").read_text())
+          flag = "true" if page.get("page") and page.get("issue_url") else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
+              handle.write("page=%s\n" % flag)
+          PY
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        if: steps.issue.outputs.page == 'true'
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER_PLAN }}
+          service_account: v1-xrpl-daily@csyn-ldg-validator-prod.iam.gserviceaccount.com
+
+      # The log write is the page. The alert policy turns this one entry into
+      # an email. Remove page-pending only after Logging accepts the entry, so
+      # a failed write is retried on the next run instead of going quiet.
+      - name: Email the finding
+        if: steps.issue.outputs.page == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT_DIR: ${{ runner.temp }}/xrpl-daily
+          PROJECT_ID: csyn-ldg-validator-prod
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "tools")
+          from xrpl_daily_check import page_log_payload
+
+          out = Path(os.environ["OUT_DIR"])
+          page = json.loads((out / "page.json").read_text())
+          body = page_log_payload(
+              os.environ["PROJECT_ID"],
+              page["title"],
+              page["issue_url"],
+              page["fingerprint"],
+          )
+          (out / "page-entry.json").write_text(json.dumps(body))
+          number = page["number"]
+          if not isinstance(number, int) or isinstance(number, bool) or number < 1:
+              raise SystemExit("bad issue number")
+          PY
+          curl -sS --fail-with-body -X POST \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -d @"${OUT_DIR}/page-entry.json" \
+            "https://logging.googleapis.com/v2/entries:write"
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+
+          page = json.loads(Path(os.environ["OUT_DIR"], "page.json").read_text())
+          subprocess.run(
+              ["gh", "issue", "edit", str(page["number"]), "--remove-label", "page-pending"],
+              check=True,
+          )
           PY
 
       - name: Red when the check needs attention
