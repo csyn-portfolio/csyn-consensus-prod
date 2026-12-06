@@ -283,18 +283,18 @@ ED42AEC58B701EEBB77356FFFEC26F83C1F0407263530F068C7C73D392C7E06FD1
 # Open yes follows the live votes of xrpscan.com and xrp.vet. When they
 # differ, follow xrp.vet. Re-fetch the validator registry before editing.
 # Yes: BatchV1_1 (XLS-56), fixBatchV1_2, PermissionDelegationV1_1 (XLS-75),
-# DynamicMPT.
+# DynamicMPT, fixCleanup3_5_0.
 # No, explicit, because wallet.db already holds yes for these:
 # ConfidentialTransfer (XLS-96), LendingProtocol, LendingProtocolV1_1 (XLS-66).
-# Not voted: fixCleanup3_5_0 and the other open DefaultNo amendments neither
-# reference validator is voting yes. Not the deprecated Batch or
-# PermissionDelegation predecessors.
+# Not voted: the other open DefaultNo amendments neither reference validator
+# is voting yes. Not the deprecated Batch or PermissionDelegation predecessors.
 [rpc_startup]
 ${"{"}  "command": "log_level", "severity": "info" ${"}"}
 ${"{"}  "command": "feature", "feature": "BatchV1_1", "vetoed": false ${"}"}
 ${"{"}  "command": "feature", "feature": "fixBatchV1_2", "vetoed": false ${"}"}
 ${"{"}  "command": "feature", "feature": "PermissionDelegationV1_1", "vetoed": false ${"}"}
 ${"{"}  "command": "feature", "feature": "DynamicMPT", "vetoed": false ${"}"}
+${"{"}  "command": "feature", "feature": "fixCleanup3_5_0", "vetoed": false ${"}"}
 ${"{"}  "command": "feature", "feature": "ConfidentialTransfer", "vetoed": true ${"}"}
 ${"{"}  "command": "feature", "feature": "LendingProtocol", "vetoed": true ${"}"}
 ${"{"}  "command": "feature", "feature": "LendingProtocolV1_1", "vetoed": true ${"}"}
