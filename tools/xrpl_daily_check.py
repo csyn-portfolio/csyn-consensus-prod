@@ -50,6 +50,12 @@ CHANGED_COMMENT = (
 )
 CLOSE_COMMENT = "Source check is clear. Closing."
 DUP_COMMENT = "Closing this duplicate daily check. One open xrpl-daily issue is enough."
+PAGE_LABEL = "page-pending"
+PAGE_PROJECT = "csyn-ldg-validator-prod"
+PAGE_LOG = "xrpl-daily-check"
+_ISSUE_URL = re.compile(
+    r"^https://github.com/csyn-portfolio/csyn-consensus-prod/issues/[1-9][0-9]*$"
+)
 
 DEPLOY_SENTENCE = "Nothing in this check deploys."
 READY_SENTENCE = (
@@ -598,6 +604,81 @@ def plan_issue_ops(report: dict, issues: list) -> list:
         ops.append({"op": "comment", "number": issue["number"], "comment": DUP_COMMENT})
         ops.append({"op": "close", "number": issue["number"]})
     return ops
+
+
+def page_plan(ops: list, issues: list) -> dict:
+    """Whether this run should email. A new issue, a fingerprint change, or a
+    page-pending label left when the previous email write did not finish.
+    Closing an issue does not email. A duplicate that is about to close does
+    not email either.
+    """
+    closing = {
+        op.get("number")
+        for op in ops
+        if isinstance(op, dict) and op.get("op") == "close"
+    }
+    for op in ops:
+        if not isinstance(op, dict):
+            continue
+        if op.get("op") == "create":
+            return {"page": True, "number": None}
+        number = op.get("number")
+        if op.get("op") == "edit" and isinstance(number, int) and not isinstance(number, bool):
+            return {"page": True, "number": number}
+    pending = []
+    for issue in issues:
+        if not isinstance(issue, dict) or not isinstance(issue.get("number"), int):
+            continue
+        if isinstance(issue.get("number"), bool) or issue["number"] in closing:
+            continue
+        if PAGE_LABEL in _label_names(issue):
+            pending.append(issue["number"])
+    if pending:
+        return {"page": True, "number": min(pending)}
+    return {"page": False, "number": None}
+
+
+def issue_url_for(number: int) -> str:
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        raise ValueError("issue number")
+    return "https://github.com/csyn-portfolio/csyn-consensus-prod/issues/%d" % number
+
+
+def page_subject(title: str) -> str:
+    collapsed = " ".join(str(title).split())
+    if not collapsed.startswith("XRPL daily:") or len(collapsed) > 240:
+        raise ValueError("title")
+    return re.sub(r"[^A-Za-z0-9 .,:()_/+-]", "?", collapsed)
+
+
+def page_log_payload(project_id: str, title: str, issue_url: str, fingerprint: str) -> dict:
+    """One Logging API body. The alert matches event=needs_attention only.
+
+    The fingerprint is its own extracted label. Monitoring treats each
+    combination of extracted labels as a separate notification, so a new
+    finding emails even when the title text stays the same.
+    """
+    if project_id != PAGE_PROJECT:
+        raise ValueError("project")
+    if not isinstance(issue_url, str) or _ISSUE_URL.match(issue_url) is None:
+        raise ValueError("issue url")
+    if not isinstance(fingerprint, str) or re.fullmatch(r"[0-9a-f]{64}", fingerprint) is None:
+        raise ValueError("fingerprint")
+    subject = page_subject(title)
+    return {
+        "entries": [{
+            "logName": "projects/%s/logs/%s" % (PAGE_PROJECT, PAGE_LOG),
+            "resource": {"type": "global", "labels": {"project_id": PAGE_PROJECT}},
+            "severity": "NOTICE",
+            "jsonPayload": {
+                "event": "needs_attention",
+                "title": subject,
+                "issue_url": issue_url,
+                "fingerprint": fingerprint,
+                "message": "%s Nothing in this check deploys. Comment exactly: approved" % subject,
+            },
+        }]
+    }
 
 
 def fetch_json(url: str):
